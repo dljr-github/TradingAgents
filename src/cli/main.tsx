@@ -6,6 +6,7 @@
  * a question needs a configured model. Only the interactive session mounts the terminal UI.
  */
 import {
+  copilotToken,
   limitFlags,
   loadSettings,
   type Paths,
@@ -439,11 +440,13 @@ async function firstRunSetup(settings: Settings, deps: StartupDeps, paths: Paths
   toOut(`${fitted(message("setup.intro", { title: APP_TITLE }), columns)}\n\n`);
   const say = (line: string) => toOut(`${fitted(line, columns, 2)}\n`);
   try {
-    await firstRun(
+    const said = await firstRun(
       ui,
-      setupFacts(settings, await deps.signedIn()),
+      setupFacts(settings, await deps.signedIn(), undefined, (await copilotToken(process.env))?.from),
       setupActions({ paths, say, terminal: { stdin: process.stdin, stdout: process.stdout } }),
     );
+    // What the setup ended with (how to sign in to Copilot, say) is shown before what follows.
+    for (const line of said) say(line);
     return true;
   } catch (error) {
     if (!(error instanceof FlowCancelledError)) throw error;

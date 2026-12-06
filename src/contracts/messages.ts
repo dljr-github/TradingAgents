@@ -638,6 +638,8 @@ event odds from Polymarket; the rest is not available.
     `The model sent nothing for ${duration(durationMs)}; the request was ended.`,
   "copilot.refused": ({ said }: { said: string }) =>
     `GitHub Copilot refused the GitHub token (${said}). Sign in again with \`gh auth login\`, or set COPILOT_GITHUB_TOKEN to a token of an account with Copilot.`,
+  "copilot.forbidden": ({ said }: { said: string }) =>
+    `GitHub Copilot refused the request (${said}); the model or feature may be turned off for this account or its organization.`,
   "copilot.limited": ({ said }: { said: string }) =>
     `GitHub Copilot's limit for this model is reached (${said}); try again later or use another model.`,
   "copilot.notListed": ({ model, models }: { model: string; models: string }) =>

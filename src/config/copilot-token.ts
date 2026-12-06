@@ -13,10 +13,14 @@ export type GitHubTokenReader = () => Promise<string | undefined>;
 /** How long `gh auth token` may take before the sign-in is treated as missing. */
 const GH_TIMEOUT_MS = 10_000;
 
+/** The GitHub CLI's token for github.com: never another host's (GH_HOST), which Copilot would not take. */
 export const ghAuthToken: GitHubTokenReader = () =>
   new Promise((resolve) => {
-    execFile("gh", ["auth", "token"], { timeout: GH_TIMEOUT_MS, windowsHide: true }, (error, stdout) =>
-      resolve(error ? undefined : String(stdout).trim() || undefined),
+    execFile(
+      "gh",
+      ["auth", "token", "--hostname", "github.com"],
+      { timeout: GH_TIMEOUT_MS, windowsHide: true },
+      (error, stdout) => resolve(error ? undefined : String(stdout).trim() || undefined),
     );
   });
 

@@ -30,6 +30,8 @@ import type { PickerOption } from "../form/picker-state.js";
 export type SetupFacts = {
   /** Whether a ChatGPT sign-in that may use the plan is there. */
   signedIn: boolean;
+  /** Where a GitHub sign-in for Copilot is found (a variable, or the GitHub CLI), when it is. */
+  copilotFrom?: string;
   /** Where each key already found came from: its environment variable, or "stored". */
   keyFrom: Partial<Record<HostedProvider, string>>;
   /** The providers that can be used now (a key found, or a server with its model). */
@@ -94,6 +96,7 @@ function isReady(facts: SetupFacts, provider: ProviderId): boolean {
   // The session runs on it, whatever named it.
   if (facts.current?.provider === provider) return true;
   if (provider === "chatgpt") return facts.signedIn;
+  if (provider === "copilot") return facts.copilotFrom !== undefined;
   if (isHosted(provider)) return facts.keyFrom[provider] !== undefined;
   return facts.connected.includes(provider) && facts.serverModel !== undefined;
 }
@@ -108,7 +111,7 @@ function providerOptions(facts: SetupFacts, setup: "first" | "login" | "model"):
       setup === "model" && facts.current?.provider === provider
         ? message("setup.current")
         : isReady(facts, provider)
-          ? message(provider === "chatgpt" ? "setup.signedIn" : "setup.ready")
+          ? message(provider === "chatgpt" || provider === "copilot" ? "setup.signedIn" : "setup.ready")
           : setup === "first" && provider === RECOMMENDED
             ? message("setup.recommended")
             : setup === "model"

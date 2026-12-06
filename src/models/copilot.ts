@@ -44,8 +44,8 @@ export type CopilotModel = {
   /** Its context window and output cap in tokens, when listed. */
   contextWindow?: number;
   maxOutput?: number;
-  /** The reasoning levels it takes, least first, when it takes any. */
-  efforts?: string[];
+  /** The reasoning levels it takes, least first, when it takes any the app knows. */
+  efforts?: ReasoningLevel[];
   /** Whether Copilot offers it to choose: a chat model, enabled for the account, on an API the app speaks. */
   pickable: boolean;
 };
@@ -74,6 +74,12 @@ export function copilotFetch(
 
 const APIS = ["/chat/completions", "/responses"];
 
+/** How long a model list that could not be read is left before it is asked for again. */
+const LIST_RETRY_MS = 60_000;
+
+/** The marker of Copilot's refusal of a model on the API asked, kept in the error a step ends with. */
+const NOT_SERVED = /no model endpoints available/i;
+
 /** One entry of Copilot's list as the app reads it; undefined for an entry without an id. */
 function readModel(raw: unknown): CopilotModel | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
@@ -85,14 +91,13 @@ function readModel(raw: unknown): CopilotModel | undefined {
   const endpoints = Array.isArray(entry.supported_endpoints)
     ? entry.supported_endpoints.filter((value): value is string => typeof value === "string")
     : undefined;
+  // Only levels the app can name are kept: another could not be saved or asked for.
   const efforts = Array.isArray(supports.reasoning_effort)
     ? supports.reasoning_effort
-        .filter((value): value is string => typeof value === "string")
-        .sort(
-          (a, b) =>
-            REASONING_LEVELS.indexOf(a as (typeof REASONING_LEVELS)[number]) -
-            REASONING_LEVELS.indexOf(b as (typeof REASONING_LEVELS)[number]),
+        .filter((value): value is (typeof REASONING_LEVELS)[number] =>
+          (REASONING_LEVELS as readonly unknown[]).includes(value),
         )
+        .sort((a, b) => REASONING_LEVELS.indexOf(a) - REASONING_LEVELS.indexOf(b))
     : undefined;
   const count = (value: unknown) =>
     typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
@@ -115,7 +120,10 @@ function readModel(raw: unknown): CopilotModel | undefined {
   };
 }
 
-/** Each token's model list, read once; a list that could not be read is asked for again next time. */
+/**
+ * Each token's model list, read once; a list that could not be read is asked for again after a minute,
+ * so a step does not wait for a list that keeps failing.
+ */
 const lists = new Map<string, Promise<CopilotModel[]>>();
 
 /** Copilot's models for the account the token belongs to, in its order, each id once. */
@@ -144,7 +152,12 @@ export function copilotModels(
       });
   })();
   lists.set(token, read);
-  read.catch(() => lists.delete(token));
+  read.catch(() => {
+    const retry = setTimeout(() => {
+      if (lists.get(token) === read) lists.delete(token);
+    }, LIST_RETRY_MS);
+    retry.unref?.();
+  });
   return read;
 }
 
@@ -180,10 +193,10 @@ function firstApi(info: CopilotModel | undefined): Api {
  * when the level is left to the provider.
  */
 function effortOf(
-  efforts: readonly string[] | undefined,
+  efforts: readonly ReasoningLevel[] | undefined,
   level: ReasoningLevel | undefined,
   thinking: boolean | undefined,
-): string | undefined {
+): ReasoningLevel | undefined {
   if (!efforts?.length) return undefined;
   if (thinking === false) return efforts[0];
   if (!level || level === "provider-default") return undefined;
@@ -217,34 +230,46 @@ export function copilotClient({
     apiKey: "signed-in-with-github",
     fetch: copilotFetch(token, fetchImpl),
   });
-  /** Set when Copilot says the model is not served on the API asked, which only a retry elsewhere mends. */
-  let notServedHere = false;
   const classify: ProviderClassifier = ({ status, body, message: said }) => {
     const text = `${said} ${body ?? ""}`;
-    if (/no model endpoints available/i.test(text)) notServedHere = true;
-    if (status === 401 || status === 403)
+    // Copilot's body is plain text: the refusal is kept in the message, which the step's caller reads.
+    if (NOT_SERVED.test(text))
+      return {
+        kind: "provider",
+        message: NOT_SERVED.test(said) ? said : `${said} (no model endpoints available)`,
+        retryable: false,
+      };
+    if (status === 401 || (status === 403 && /credential|token|expired|unauthori[sz]ed/i.test(text)))
       return {
         kind: "auth",
         message: message("copilot.refused", { said: said || String(status) }),
         retryable: false,
       };
+    if (status === 403)
+      return { kind: "auth", message: message("copilot.forbidden", { said }), retryable: false };
     if (status === 429 && /quota|limit/i.test(text))
       return { kind: "rate_limited", message: message("copilot.limited", { said }), retryable: true };
     return undefined;
   };
   const identity = { replayKey: copilotReplayKey(model), classify };
 
+  /** The model's entry as last read from Copilot's list; each step's options read it when sent. */
+  let latest: CopilotModel | undefined;
   const clients = new Map<Api, ModelClient>();
-  const clientFor = (api: Api, info: CopilotModel | undefined): ModelClient => {
+  const clientFor = (api: Api): ModelClient => {
     const known = clients.get(api);
     if (known) return known;
     const options = (request: ModelRequest) => {
-      const effort = effortOf(info?.efforts, reasoning, request.sampling?.thinking);
+      const efforts = latest?.efforts;
+      const effort = effortOf(efforts, reasoning, request.sampling?.thinking);
       const openai: Record<string, JSONValue> =
         api === "responses"
           ? {
               // Kept by the client and sent back with each request, never stored by Copilot.
               store: false,
+              // A model listed with levels reasons, whatever its name: the SDK knows only OpenAI's names,
+              // and sends a level, a summary and the encrypted reasoning back only for a reasoning model.
+              ...(efforts?.length ? { forceReasoning: true } : {}),
               ...(effort ? { reasoningEffort: effort, reasoningSummary: "auto" } : {}),
               ...promptCacheKey(request),
             }
@@ -263,32 +288,43 @@ export function copilotClient({
     return client;
   };
 
+  /** The API the model is sent to, once the list has said (or Copilot has refused the other). */
   let api: Api | undefined;
   return {
     model,
     replayKey: identity.replayKey,
     keepsReasoning: "turn",
     async *stream(request: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
-      const info = await listed(token, model, fetchImpl);
-      api ??= firstApi(info);
+      // A step cancelled while the list is read is not held up by it; the step itself then ends at once.
+      const info = await Promise.race([
+        listed(token, model, fetchImpl),
+        new Promise<undefined>((resolve) => {
+          if (signal?.aborted) resolve(undefined);
+          signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+        }),
+      ]);
+      if (info) latest = info;
+      // Without a list the step goes to Chat Completions, and the choice waits for a list that says.
+      const use = api ?? firstApi(latest);
+      if (latest) api = use;
       // An output cap over the model's own is refused by some models, so it is held to the model's.
+      const cap = latest?.maxOutput;
       const capped =
-        info?.maxOutput !== undefined && request.maxOutputTokens !== undefined
-          ? { ...request, maxOutputTokens: Math.min(request.maxOutputTokens, info.maxOutput) }
+        cap !== undefined && request.maxOutputTokens !== undefined
+          ? { ...request, maxOutputTokens: Math.min(request.maxOutputTokens, cap) }
           : request;
-      notServedHere = false;
       let written = false;
-      for await (const chunk of clientFor(api, info).stream(capped, signal)) {
+      for await (const chunk of clientFor(use).stream(capped, signal)) {
         if (
           !written &&
           chunk.type === "error" &&
-          api === "chat" &&
-          notServedHere &&
-          info?.endpoints?.includes("/responses")
+          use === "chat" &&
+          NOT_SERVED.test(chunk.error.message) &&
+          latest?.endpoints?.includes("/responses")
         ) {
           // Nothing was written, so the step is asked again where the model is served, and stays there.
           api = "responses";
-          yield* clientFor(api, info).stream(capped, signal);
+          yield* clientFor("responses").stream(capped, signal);
           return;
         }
         written = true;

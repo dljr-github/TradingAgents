@@ -8,6 +8,7 @@ import chalk from "chalk";
 import { render } from "ink";
 import {
   addToHistory,
+  copilotToken,
   loadHistory,
   loadSettings,
   type Paths,
@@ -166,6 +167,7 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
                   ? { reasoning: runsOnNow.reasoning }
                   : {}),
               },
+              (await copilotToken(process.env))?.from,
             ),
           actions: (say, shown) =>
             switchingActions(setupActions({ paths, say, added: (key) => wiring.liveKeys.push(key) }), {
