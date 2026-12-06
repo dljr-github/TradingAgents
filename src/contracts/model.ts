@@ -82,19 +82,21 @@ export const HOSTED_PROVIDERS = [
 export type HostedProvider = (typeof HOSTED_PROVIDERS)[number];
 
 /**
- * Who serves the model: a hosted API, a ChatGPT plan signed in to, or an OpenAI-compatible server. In the
- * order they are offered: Tauric first, then the hosted ones, then a server of one's own.
+ * Who serves the model: a hosted API, a ChatGPT plan signed in to, a GitHub Copilot subscription, or an
+ * OpenAI-compatible server. In the order they are offered: Tauric first, then the plans, then the hosted
+ * ones, then a server of one's own.
  */
 export const PROVIDER_IDS = [
   "tauric",
   "chatgpt",
+  "copilot",
   "openai",
   "anthropic",
   "google",
   "deepseek",
   "openrouter",
   "openai-compatible",
-] as const satisfies readonly (HostedProvider | "chatgpt" | "openai-compatible")[];
+] as const satisfies readonly (HostedProvider | "chatgpt" | "copilot" | "openai-compatible")[];
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** How much a model reasons, least first; `provider-default` leaves it to the provider. */
@@ -133,6 +135,15 @@ export type ModelRoute =
       /** How much it reasons when it thinks; the provider's default when unset. */
       reasoning?: ReasoningLevel;
       /** The context window to use, when set: else the plan's report, else a fallback. */
+      contextWindow?: number;
+    }
+  | {
+      provider: "copilot";
+      /** The model as Copilot names it (`gpt-6-sol`, `claude-sonnet-5.5`). */
+      model: string;
+      /** The GitHub OAuth token, from the environment or `gh auth token`; sent only to Copilot. */
+      apiKey: string;
+      reasoning?: ReasoningLevel;
       contextWindow?: number;
     }
   | {

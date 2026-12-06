@@ -1,6 +1,6 @@
 # Models
 
-TradingAgents runs on the model you choose: Tauric's, a ChatGPT plan, a hosted API with your key, or any server with an OpenAI-style API.
+TradingAgents runs on the model you choose: Tauric's, a ChatGPT plan, a GitHub Copilot subscription, a hosted API with your key, or any server with an OpenAI-style API.
 
 The first session in a terminal with no model set walks through the choice. Later, `/login` connects another provider (a ChatGPT plan signs in from the terminal with `tradingagents login chatgpt`) and `/model` chooses the model and how hard it reasons, from the next question in this session and in new ones. A resumed session runs on the model it ran on, when that can still be used.
 
@@ -10,6 +10,7 @@ The first session in a terminal with no model set walks through the choice. Late
 | ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------- |
 | Tauric                   | a Tauric API key, the same key that serves the data         | `TAURIC_API_KEY`                                                     |
 | ChatGPT plan             | `tradingagents login chatgpt`, or the first session's setup |                                                                      |
+| GitHub Copilot           | `gh auth login` (GitHub CLI), or a GitHub token             | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`                 |
 | OpenAI                   | an API key                                                  | `OPENAI_API_KEY`                                                     |
 | Anthropic                | an API key                                                  | `ANTHROPIC_API_KEY`                                                  |
 | Google                   | an API key from AI Studio                                   | `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` or `GOOGLE_API_KEY` |
@@ -20,6 +21,8 @@ The first session in a terminal with no model set walks through the choice. Late
 A key in the environment is used over a stored one. `tradingagents key <provider>` stores a provider's key, `tradingagents key tauric` the Tauric API key, and `tradingagents key model` an OpenAI-compatible server's: type it at the hidden prompt, or pipe it in. Keys are stored in `credentials.json`, readable only by you, and are never sent anywhere but their own provider. Nothing is checked when a key is stored; a key that does not work says so on first use, with where to fix it.
 
 A ChatGPT sign-in prints an address to open in a browser, and is kept in `chatgpt-auth.json` in the [configuration directory](configuration.md); `tradingagents logout chatgpt` signs out. Questions count toward the plan's usage limits.
+
+GitHub Copilot uses the GitHub sign-in of an account with a Copilot subscription: the token in `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`, else the GitHub CLI's (`gh auth token`). Nothing is stored; the token is sent only to `api.githubcopilot.com`. Name a model as Copilot does, for example `--model copilot/gpt-6-sol` or `copilot/claude-sonnet-5.5`; `/model` lists the models your plan offers, with their context windows and reasoning levels. Each model is sent to the API Copilot serves it on (Chat Completions or Responses), and requests count toward your Copilot plan's usage.
 
 DeepSeek needs the model's earlier reasoning sent back with every request, so sessions on a DeepSeek model keep that reasoning, in synced copies too.
 

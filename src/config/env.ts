@@ -23,6 +23,12 @@ export const ENV = {
   noUpdateCheck: envName("NO_UPDATE_CHECK"),
 } as const;
 
+/**
+ * Where a GitHub token for Copilot is looked for in the environment, in order, before `gh auth token`:
+ * a token of Copilot's own first, then the GitHub CLI's variables.
+ */
+export const COPILOT_TOKEN_VARS = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] as const;
+
 /** Where each hosted provider's key is looked for in the environment, in order: the first set is used. */
 export const KEY_VARS: { readonly [P in HostedProvider]: readonly string[] } = {
   tauric: [ENV.tauricKey],

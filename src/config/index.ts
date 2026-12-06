@@ -8,8 +8,9 @@
 
 // Files replaced whole, for what the command line writes (exports, its own state).
 export { Lock, writeAtomic } from "../store/index.js";
+export { copilotToken } from "./copilot-token.js";
 export { CREDENTIAL_NAMES, type CredentialName } from "./credentials.js";
-export { ENV, envName, KEY_VARS } from "./env.js";
+export { COPILOT_TOKEN_VARS, ENV, envName, KEY_VARS } from "./env.js";
 export {
   addToHistory,
   HISTORY_KEPT,

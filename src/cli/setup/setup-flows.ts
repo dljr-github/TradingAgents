@@ -8,9 +8,10 @@
  * keeping what it saved, and a key is saved as soon as it is given. Nothing is checked over the network:
  * a key that does not work says so on first use.
  */
-import { type CredentialName, checkEndpoint } from "../../config/index.js";
+import { COPILOT_TOKEN_VARS, type CredentialName, checkEndpoint } from "../../config/index.js";
 import {
   APP_NAME,
+  errorText,
   HOSTED_PROVIDERS,
   type HostedProvider,
   message,
@@ -53,6 +54,10 @@ export type SetupActions = {
   signIn?(): Promise<boolean>;
   /** The models the ChatGPT plan offers. */
   planModels(): Promise<{ id: string; name: string }[]>;
+  /** Where the GitHub sign-in for Copilot is found (a variable, or the GitHub CLI); undefined when nowhere. */
+  copilotSignIn(): Promise<string | undefined>;
+  /** The models Copilot offers the account, with their windows and reasoning levels. */
+  copilotModels(): Promise<{ id: string; name: string; context?: number; reasoning?: ReasoningLevel[] }[]>;
 };
 
 /** A step: what comes next, BACK, or the lines a finished setup says. `skip` comes next but is left out on the way back. */
@@ -155,11 +160,25 @@ function modelOption(
 }
 
 /** The levels to choose from: the provider's default first, then those the model offers. */
-function reasoningOptions(provider: ProviderId, model: string): PickerOption[] {
+function reasoningOptions(
+  provider: ProviderId,
+  model: string,
+  listed?: readonly ReasoningLevel[],
+): PickerOption[] {
   return [
     { id: "provider-default", label: message("setup.providerDefault") },
-    ...offeredLevels(provider, model).map((level) => ({ id: level, label: level })),
+    ...(listed ?? offeredLevels(provider, model)).map((level) => ({ id: level, label: level })),
   ];
+}
+
+/** For Copilot: its models when signed in, else what to do to sign in. */
+async function copilotReady(
+  actions: SetupActions,
+  models: Step,
+): Promise<{ skip: Step } | { done: string[] }> {
+  return (await actions.copilotSignIn())
+    ? { skip: models }
+    : { done: [message("setup.copilotSignIn", { vars: COPILOT_TOKEN_VARS.join(" or ") })] };
 }
 
 /**
@@ -216,10 +235,17 @@ function modelSteps(
   then: (model: string) => Step,
 ): Step {
   const { current } = facts;
+  /** Each listed model's levels, where the list says them (Copilot's). */
+  const levelsOf = new Map<string, ReasoningLevel[]>();
   const reasoning =
     (model: string): Step =>
     async () => {
-      const options = provider === "openai-compatible" ? [] : reasoningOptions(provider, model);
+      const options =
+        provider === "openai-compatible"
+          ? []
+          : provider === "copilot"
+            ? reasoningOptions(provider, model, levelsOf.get(model) ?? [])
+            : reasoningOptions(provider, model);
       let level: string | typeof BACK = "provider-default";
       if (options.length > 1) {
         level = await ui.pick({
@@ -240,14 +266,26 @@ function modelSteps(
       return options.length > 1 ? then(model) : { skip: then(model) };
     };
   return async () => {
+    let copilot: Awaited<ReturnType<SetupActions["copilotModels"]>> = [];
+    if (provider === "copilot") {
+      // Listed live for the account: a list that cannot be read ends the setup with why.
+      try {
+        copilot = await actions.copilotModels();
+      } catch (error) {
+        return { done: [message("setup.copilotUnlisted", { reason: errorText(error) })] };
+      }
+      for (const entry of copilot) if (entry.reasoning) levelsOf.set(entry.id, entry.reasoning);
+    }
     const listed: Parameters<typeof modelOption>[1][] =
       provider === "chatgpt"
         ? await planOptions(actions)
-        : provider === "openai-compatible"
-          ? facts.serverModel
-            ? [{ id: facts.serverModel, name: facts.serverModel }]
-            : []
-          : modelsOf(provider);
+        : provider === "copilot"
+          ? copilot
+          : provider === "openai-compatible"
+            ? facts.serverModel
+              ? [{ id: facts.serverModel, name: facts.serverModel }]
+              : []
+            : modelsOf(provider);
     // The session's own model is there to keep, also when the list does not name it.
     if (current?.provider === provider && !listed.some((entry) => entry.id === current.model))
       listed.unshift({ id: current.model, name: current.model });
@@ -336,6 +374,7 @@ export function firstRun(ui: FormUI, facts: SetupFacts, actions: SetupActions): 
         const signedIn = (await actions.signIn?.()) ?? false;
         return signedIn ? { skip: models } : BACK;
       }
+      if (provider === "copilot") return copilotReady(actions, models);
       if (provider === "openai-compatible") return { skip: serverSteps(ui, actions, () => tauric) };
       if (!isHosted(provider)) return BACK;
       const enter: Step = async () => {
@@ -391,6 +430,16 @@ export function loginFlow(ui: FormUI, facts: SetupFacts, actions: SetupActions):
         ? { done: [message("setup.connected", { provider: PROVIDER_LABELS.chatgpt })] }
         : provider;
     }
+    if (chosen === "copilot") {
+      const from = await actions.copilotSignIn();
+      return {
+        done: [
+          from
+            ? message("setup.copilotReady", { from })
+            : message("setup.copilotSignIn", { vars: COPILOT_TOKEN_VARS.join(" or ") }),
+        ],
+      };
+    }
     if (chosen === "openai-compatible") {
       return {
         skip: serverSteps(ui, actions, (model) => async () => ({
@@ -437,6 +486,7 @@ export function modelFlow(ui: FormUI, facts: SetupFacts, actions: SetupActions):
         if (!actions.signIn) return { done: [message("setup.signInElsewhere", { app: APP_NAME })] };
         return (await actions.signIn()) ? { skip: models } : BACK;
       }
+      if (provider === "copilot") return copilotReady(actions, models);
       // A server's model is the one given with its address, saved with it.
       if (provider === "openai-compatible") return { skip: serverSteps(ui, actions, saved) };
       if (!isHosted(provider)) return BACK;

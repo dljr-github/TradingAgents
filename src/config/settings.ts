@@ -27,8 +27,9 @@ import {
 } from "../contracts/index.js";
 import { KEYS, type Limits } from "../contracts/limits.js";
 import { UnsafeFileError, writePrivate } from "../store/index.js";
+import { copilotToken, type GitHubTokenReader, ghAuthToken } from "./copilot-token.js";
 import { type CredentialName, credentialKey, readCredentials, writeCredentials } from "./credentials.js";
-import { ENV, KEY_VARS } from "./env.js";
+import { COPILOT_TOKEN_VARS, ENV, KEY_VARS } from "./env.js";
 import { isRecord, parseJson, pick } from "./json.js";
 import { resolveLimits } from "./limits.js";
 import { CONFIG_FILE, type Paths, resolvePaths } from "./paths.js";
@@ -60,6 +61,7 @@ type ServerFields = { [K in keyof typeof serverFields]?: z.infer<(typeof serverF
 const providerFields: Record<ProviderId, Record<string, z.ZodType>> = {
   tauric: { contextWindow },
   chatgpt: { contextWindow },
+  copilot: { contextWindow },
   "openai-compatible": serverFields,
   openai: { contextWindow },
   anthropic: { contextWindow },
@@ -107,12 +109,15 @@ export async function loadSettings(
     limits: given,
     flags = {},
     paths = resolvePaths(env),
+    readGitHubToken = ghAuthToken,
   }: {
     limits?: unknown;
     /** The model and reasoning given on the command line, over the environment's and the file's. */
     flags?: { model?: string; reasoning?: string };
     /** Where the files are, when resolved already; else from `env`. */
     paths?: Paths;
+    /** How the GitHub CLI's token is read, for a Copilot model; asked only when one is chosen. */
+    readGitHubToken?: GitHubTokenReader;
   } = {},
 ): Promise<Settings> {
   const problems: string[] = [];
@@ -211,6 +216,19 @@ export async function loadSettings(
       ...levels,
       ...(window ? { contextWindow: window } : {}),
     };
+  } else if (choice?.provider === "copilot") {
+    const signedIn = await copilotToken(env, readGitHubToken);
+    const window = file.providers?.copilot?.contextWindow;
+    if (signedIn === undefined)
+      problems.push(message("config.noCopilotSignIn", { vars: COPILOT_TOKEN_VARS.join(" or ") }));
+    else
+      model = {
+        provider: "copilot",
+        model: choice.model,
+        apiKey: signedIn.token,
+        ...levels,
+        ...(window ? { contextWindow: window } : {}),
+      };
   } else if (choice && (HOSTED_PROVIDERS as readonly string[]).includes(choice.provider)) {
     const provider = choice.provider as HostedProvider;
     const apiKey = hostedKeys[provider];
@@ -273,6 +291,8 @@ export async function loadSettings(
       [
         env[ENV.modelKey],
         ...Object.values(KEY_VARS).flatMap((names) => names.map((name) => env[name])),
+        ...COPILOT_TOKEN_VARS.map((name) => env[name]),
+        ...(model?.provider === "copilot" ? [model.apiKey] : []),
         ...Object.values(credentials),
       ]
         .map((value) => value?.trim())

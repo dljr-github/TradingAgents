@@ -3,15 +3,17 @@
 /** What a setup does on this computer: the config writers, and the ChatGPT sign-in where it can run. */
 import {
   CONFIG_FILE,
+  COPILOT_TOKEN_VARS,
   type CredentialName,
+  copilotToken,
   type Paths,
   type Settings,
   saveCredential,
   saveModel,
   saveServer,
 } from "../../config/index.js";
-import { errorText, message, type RouteName } from "../../contracts/index.js";
-import { chatgptAuth } from "../../engine/index.js";
+import { errorText, message, type ReasoningLevel, type RouteName } from "../../contracts/index.js";
+import { chatgptAuth, copilotModels } from "../../engine/index.js";
 import { homePath } from "../output.js";
 import { hiddenLines } from "../secret.js";
 import type { SetupActions, SetupFacts } from "./setup-flows.js";
@@ -66,6 +68,20 @@ export function setupActions({
       await saveModel(choice, paths);
     },
     planModels: async () => (await auth.models()).map(({ id, name }) => ({ id, name })),
+    copilotSignIn: async () => (await copilotToken(process.env))?.from,
+    async copilotModels() {
+      const signedIn = await copilotToken(process.env);
+      if (!signedIn)
+        throw new Error(message("setup.copilotSignIn", { vars: COPILOT_TOKEN_VARS.join(" or ") }));
+      return (await copilotModels(signedIn.token))
+        .filter((model) => model.pickable)
+        .map(({ id, name, contextWindow, efforts }) => ({
+          id,
+          name,
+          ...(contextWindow ? { context: contextWindow } : {}),
+          ...(efforts ? { reasoning: efforts as ReasoningLevel[] } : {}),
+        }));
+    },
     ...(terminal
       ? {
           async signIn() {

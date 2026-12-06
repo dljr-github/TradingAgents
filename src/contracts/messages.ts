@@ -120,6 +120,7 @@ const catalog = {
   Tauric's AI and data          ${app} key tauric
                                 ${getOne()}
   Your ChatGPT plan             ${app} login chatgpt
+  Your GitHub Copilot plan      gh auth login, then ${app} --model copilot/<model>
   An API key                    ${app} key ${providers.join("|")},
                                 or its variable in the environment, such as OPENAI_API_KEY
   An OpenAI-compatible server   set ${baseUrlVar} and ${modelVar} (the model as the server names it),
@@ -247,6 +248,7 @@ event odds from Polymarket; the rest is not available.
   "setup.chooseModel": () => "Which model?",
   "setup.chooseReasoning": () => "How hard should it reason?",
   "setup.about.chatgpt": () => "sign in with your ChatGPT account and use your plan",
+  "setup.about.copilot": () => "your GitHub Copilot subscription, signed in with the GitHub CLI",
   "setup.about.openai": () => "an API key from platform.openai.com",
   "setup.about.anthropic": () => "an API key from console.anthropic.com",
   "setup.about.google": () => "an API key from aistudio.google.com",
@@ -292,6 +294,12 @@ event odds from Polymarket; the rest is not available.
   "setup.looksLikeKey": () => "That looks like a key; the key is asked for after the address and the model.",
   "setup.tauricSaved": () =>
     "Connected Tauric. Its data is used from the next question; /model switches to its model.",
+  "setup.copilotSignIn": ({ vars }: { vars: string }) =>
+    `GitHub Copilot needs a GitHub sign-in: run \`gh auth login\` (GitHub CLI), or set ${vars}; then choose it again.`,
+  "setup.copilotReady": ({ from }: { from: string }) =>
+    `GitHub Copilot is ready, signed in with ${from}. /model to use it.`,
+  "setup.copilotUnlisted": ({ reason }: { reason: string }) =>
+    `Your Copilot models could not be listed (${reason}); name one with --model copilot/<id>.`,
   "setup.signInElsewhere": ({ app }: { app: string }) => `Sign in from a terminal with: ${app} login chatgpt`,
   "setup.modelNamedElsewhere": ({ where }: { where: string }) =>
     `${where} names the model for new sessions while it is set.`,
@@ -628,6 +636,12 @@ event odds from Polymarket; the rest is not available.
     `Another ${product} process is renewing the ChatGPT sign-in; try again.`,
   "model.stalled": ({ durationMs }: { durationMs: number }) =>
     `The model sent nothing for ${duration(durationMs)}; the request was ended.`,
+  "copilot.refused": ({ said }: { said: string }) =>
+    `GitHub Copilot refused the GitHub token (${said}). Sign in again with \`gh auth login\`, or set COPILOT_GITHUB_TOKEN to a token of an account with Copilot.`,
+  "copilot.limited": ({ said }: { said: string }) =>
+    `GitHub Copilot's limit for this model is reached (${said}); try again later or use another model.`,
+  "copilot.notListed": ({ model, models }: { model: string; models: string }) =>
+    `GitHub Copilot does not offer ${model} to this account${models ? `; it offers ${models}` : ""}.`,
   "model.usageLimit": () =>
     "The ChatGPT plan's usage limit is reached; try again later or use another model.",
 
@@ -649,6 +663,8 @@ event odds from Polymarket; the rest is not available.
   "session.changedWhileOpening": () => "the session changed while it was being opened; open it again",
   "config.noKey": ({ provider, vars, app }: { provider: string; vars: string; app: string }) =>
     `the ${keyLabel(provider)} model needs an API key: set ${vars}, or store one with ${app} key ${provider}`,
+  "config.noCopilotSignIn": ({ vars }: { vars: string }) =>
+    `the GitHub Copilot model needs a GitHub sign-in: run \`gh auth login\` (GitHub CLI), or set ${vars}`,
   "config.badReasoning": ({ where, levels }: { where: string; levels: string }) =>
     `${where}: reasoning must be one of ${levels}`,
   "config.keyForOtherServer": ({ endpoint, app }: { endpoint: string; app: string }) =>
@@ -875,6 +891,7 @@ export function message<K extends MessageKey>(key: K, ...params: Params<K>): str
 export const PROVIDER_LABELS = {
   tauric: "Tauric",
   chatgpt: "ChatGPT plan",
+  copilot: "GitHub Copilot",
   openai: "OpenAI",
   anthropic: "Anthropic",
   google: "Google",

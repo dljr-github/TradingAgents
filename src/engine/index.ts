@@ -3,6 +3,7 @@
 
 export { BUILT_IN, type Catalog, loadCatalog } from "../agents/catalog.js";
 export { offeredLevels } from "../models/catalog.js";
+export { copilotModels } from "../models/copilot.js";
 export {
   defaultModel,
   defaultOf,

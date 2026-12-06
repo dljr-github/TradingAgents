@@ -68,6 +68,7 @@ Start your agentic finance research with Tauric!
 | OpenAI, Anthropic, Google, DeepSeek, OpenRouter | their API key                              |
 | Self-hosted models (vLLM, Ollama)               | its address and model                      |
 | AI subscriptions (ChatGPT)                      | `tradingagents login chatgpt`              |
+| GitHub Copilot                                  | `gh auth login` (GitHub CLI)               |
 
 With another provider, `/login` adds a Tauric API key for filings, statements and news. See
 [docs/models.md](docs/models.md).

@@ -10,6 +10,7 @@ import { REQUEST_MS } from "../contracts/limits.js";
 import { type CatalogProvider, modelInfo } from "./catalog.js";
 import { chatgptClient, chatgptReplayKey } from "./chatgpt.js";
 import { ChatGPTAuth } from "./chatgpt-auth.js";
+import { copilotClient, copilotReplayKey, copilotWindow } from "./copilot.js";
 import { hostedClient, hostedReplayKey } from "./hosted.js";
 import { compatibleReplayKey, openAICompatibleClient, serverContextWindow } from "./openai-compatible.js";
 import { scrubbingSecrets } from "./scrub.js";
@@ -75,6 +76,25 @@ const chatgpt: ProviderDefinition<Extract<ModelRoute, { provider: "chatgpt" }>> 
   limits: (route) => catalogLimits("chatgpt", route.model),
 };
 
+const copilot: ProviderDefinition<Extract<ModelRoute, { provider: "copilot" }>> = {
+  client: (route, deps) =>
+    copilotClient({
+      model: route.model,
+      token: route.apiKey,
+      ...(route.reasoning ? { reasoning: route.reasoning } : {}),
+      ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
+      ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    }),
+  replayKey: (route) => copilotReplayKey(route.model),
+  // Copilot's model list gives each model's window.
+  reportedWindow: (route, deps) => copilotWindow(route.apiKey, route.model, deps.fetch),
+  windowFromPlan: false,
+  // Copilot samples as it serves each model; a step without thinking asks for the model's least effort.
+  sampling: () => ({ thinking: {}, plain: {}, canSkipThinking: true }),
+  // Each model's output cap is read from Copilot's list when a step is sent.
+  limits: () => ({}),
+};
+
 const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "openai-compatible" }>> = {
   client: (route, deps) =>
     openAICompatibleClient({
@@ -113,7 +133,7 @@ const hosted: ProviderDefinition<Extract<ModelRoute, { apiKey: string; provider:
   sampling: () => ({ thinking: {}, plain: {}, canSkipThinking: true }),
   limits: (route) => catalogLimits(route.provider, route.model),
 };
-type HostedProviderId = Exclude<ModelRoute["provider"], "chatgpt" | "openai-compatible">;
+type HostedProviderId = Exclude<ModelRoute["provider"], "chatgpt" | "copilot" | "openai-compatible">;
 
 /** The provider serving one route, its operations bound to that route. */
 type Provider = {
@@ -133,6 +153,8 @@ export function providerOf(route: ModelRoute): Provider {
   switch (route.provider) {
     case "chatgpt":
       return bound(chatgpt, route);
+    case "copilot":
+      return bound(copilot, route);
     case "openai-compatible":
       return bound(openAICompatible, route);
     default:
