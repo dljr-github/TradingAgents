@@ -8,7 +8,7 @@ import chalk from "chalk";
 import { render } from "ink";
 import {
   addToHistory,
-  copilotToken,
+  copilotSignInSoon,
   loadHistory,
   loadSettings,
   type Paths,
@@ -101,11 +101,14 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
   // The model the session open now runs on, and where it is copied: /new and /resume may move them, and
   // the sync question turn copying on.
   let runsOnNow: ModelRoute = wiring.runsOn.model;
+  // Its context window as it is now: one learned after the start (a list read late) shows in /status.
+  let contextNow: RunsOn["context"] = wiring.runsOn.context;
   let syncing: SyncSetup | undefined = wiring.runsOn.sync;
   const sessions = chatSessions(
     wiring,
     (next) => {
       runsOnNow = next.model;
+      contextNow = next.context;
       syncing = next.sync;
     },
     () => syncing,
@@ -153,12 +156,13 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
         earlier={session.replay}
         controls={controls}
         info={info}
+        windowNow={() => contextNow.window}
         history={history}
         setup={{
           // Read again each time: a key or model saved earlier in the session counts.
           facts: async () =>
             setupFacts(
-              await loadSettings(process.env, { limits: wiring.limits, paths }),
+              await loadSettings(process.env, { limits: wiring.limits, paths, model: false }),
               await wiring.signedIn(),
               {
                 provider: runsOnNow.provider,
@@ -167,7 +171,7 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
                   ? { reasoning: runsOnNow.reasoning }
                   : {}),
               },
-              (await copilotToken(process.env))?.from,
+              await copilotSignInSoon(process.env),
             ),
           actions: (say, shown) =>
             switchingActions(setupActions({ paths, say, added: (key) => wiring.liveKeys.push(key) }), {
@@ -182,7 +186,8 @@ export async function openChat(wiring: ChatWiring): Promise<OpenChat> {
                   ...(next.sync ? { sync: next.sync } : {}),
                 });
                 runsOnNow = next.model;
-                const now = await loadSettings(process.env, { limits: wiring.limits, paths });
+                contextNow = next.context;
+                const now = await loadSettings(process.env, { limits: wiring.limits, paths, model: false });
                 shown(sessionInfo(host.current, now, next, wiring.catalog));
               },
             }),

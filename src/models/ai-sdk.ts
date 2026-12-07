@@ -402,7 +402,7 @@ function finishReason(reason: string): FinishReason {
 }
 
 /** How servers word a request longer than the model's context window. */
-const OVERFLOW =
+export const OVERFLOW =
   /context[_ ]length|context window|maximum context|prompt is too long|request too long|too many tokens|maximum.*tokens/i;
 
 function classify(error: unknown, signal?: AbortSignal, first?: ProviderClassifier): ModelError {

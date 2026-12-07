@@ -428,6 +428,7 @@ async function streamStep(
       compacted: allowed.compacted,
       ...(maxOutputTokens !== undefined ? { outputTokens: maxOutputTokens } : {}),
       ...(allowed.ceiling !== undefined ? { outputCeiling: allowed.ceiling } : {}),
+      ...(deps.client.outputCap ? { outputCap: deps.client.outputCap } : {}),
     },
     signal,
     sleep,

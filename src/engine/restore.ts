@@ -76,6 +76,12 @@ export async function isHere(dir: string, id: string): Promise<boolean> {
   );
 }
 
+/** Why session `id` cannot be resumed here, if it cannot: an id no session has, or none here by that id. */
+export async function unresumable(dir: string, id: string): Promise<string | undefined> {
+  if (!SESSION_ID.test(id)) return message("session.badId", { id });
+  return (await isHere(dir, id)) ? undefined : message("session.missing", { id });
+}
+
 /**
  * Copy session `id` from the account to this computer, unless it is here already (the one here is kept).
  * The copy is read in ranges to the size the account states, checked (that size exactly, whole lines that

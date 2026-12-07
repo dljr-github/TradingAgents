@@ -10,7 +10,7 @@ import { REQUEST_MS } from "../contracts/limits.js";
 import { type CatalogProvider, modelInfo } from "./catalog.js";
 import { chatgptClient, chatgptReplayKey } from "./chatgpt.js";
 import { ChatGPTAuth } from "./chatgpt-auth.js";
-import { copilotClient, copilotReplayKey, copilotWindow } from "./copilot.js";
+import { copilotClient, copilotListed, copilotReplayKey, copilotWindow } from "./copilot.js";
 import { hostedClient, hostedReplayKey } from "./hosted.js";
 import { compatibleReplayKey, openAICompatibleClient, serverContextWindow } from "./openai-compatible.js";
 import { scrubbingSecrets } from "./scrub.js";
@@ -40,6 +40,10 @@ type ProviderDefinition<R extends ModelRoute> = {
   sampling(route: R): { thinking: SamplingSettings; plain: SamplingSettings; canSkipThinking: boolean };
   /** What the model takes in and writes at most, apart from its window, when known. */
   limits(route: R): { input?: number; output?: number };
+  /** The window the provider has come to know for the route's model since the start, if it learns it later. */
+  knownWindow?(route: R): number | undefined;
+  /** Whether asking for the window is how the provider learns the model's limits (its list read). */
+  learnsLimits?: boolean;
 };
 
 /** A catalog model's input and output limits. */
@@ -81,6 +85,7 @@ const copilot: ProviderDefinition<Extract<ModelRoute, { provider: "copilot" }>> 
     copilotClient({
       model: route.model,
       token: route.apiKey,
+      ...(route.tokenFrom ? { tokenFrom: route.tokenFrom } : {}),
       ...(route.reasoning ? { reasoning: route.reasoning } : {}),
       ...(deps.stallMs !== undefined ? { stallMs: deps.stallMs } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
@@ -91,8 +96,13 @@ const copilot: ProviderDefinition<Extract<ModelRoute, { provider: "copilot" }>> 
   windowFromPlan: false,
   // Copilot samples as it serves each model; a step without thinking asks for the model's least effort.
   sampling: () => ({ thinking: {}, plain: {}, canSkipThinking: true }),
-  // Each model's output cap is read from Copilot's list when a step is sent.
-  limits: () => ({}),
+  // Each model's output cap, as the list read says (once it has been read).
+  limits: (route) => {
+    const output = copilotListed(route.apiKey, route.model)?.maxOutput;
+    return output ? { output } : {};
+  },
+  knownWindow: (route) => copilotListed(route.apiKey, route.model)?.contextWindow,
+  learnsLimits: true,
 };
 
 const openAICompatible: ProviderDefinition<Extract<ModelRoute, { provider: "openai-compatible" }>> = {
@@ -146,6 +156,10 @@ type Provider = {
   windowFromPlan: boolean;
   sampling: { thinking: SamplingSettings; plain: SamplingSettings; canSkipThinking: boolean };
   limits: { input?: number; output?: number };
+  /** The window learned since the start (a list read late), if the provider learns one. */
+  knownWindow(): number | undefined;
+  /** Whether the model's limits are learned by asking for its window. */
+  learnsLimits: boolean;
 };
 
 /** The provider serving `route`. */
@@ -176,6 +190,8 @@ function bound<R extends ModelRoute>(definition: ProviderDefinition<R>, route: R
     windowFromPlan: definition.windowFromPlan,
     sampling: definition.sampling(route),
     limits: definition.limits(route),
+    knownWindow: () => definition.knownWindow?.(route),
+    learnsLimits: definition.learnsLimits === true,
   };
 }
 

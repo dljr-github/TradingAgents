@@ -299,7 +299,9 @@ event odds from Polymarket; the rest is not available.
   "setup.copilotReady": ({ from }: { from: string }) =>
     `GitHub Copilot is ready, signed in with ${from}. /model to use it.`,
   "setup.copilotUnlisted": ({ reason }: { reason: string }) =>
-    `Your Copilot models could not be listed (${reason}); name one with --model copilot/<id>.`,
+    `Your Copilot models could not be listed (${reason}); try again in a minute, or start with --model copilot/<id>.`,
+  "setup.copilotNone": () =>
+    "GitHub Copilot offers no chat models to this account; check that its Copilot plan is active, and which models its settings allow.",
   "setup.signInElsewhere": ({ app }: { app: string }) => `Sign in from a terminal with: ${app} login chatgpt`,
   "setup.modelNamedElsewhere": ({ where }: { where: string }) =>
     `${where} names the model for new sessions while it is set.`,
@@ -638,6 +640,10 @@ event odds from Polymarket; the rest is not available.
     `The model sent nothing for ${duration(durationMs)}; the request was ended.`,
   "copilot.refused": ({ said }: { said: string }) =>
     `GitHub Copilot refused the GitHub token (${said}). Sign in again with \`gh auth login\`, or set COPILOT_GITHUB_TOKEN to a token of an account with Copilot.`,
+  "copilot.refusedVariable": ({ said, name }: { said: string; name: string }) =>
+    `GitHub Copilot refused the GitHub token in ${name} (${said}). ${name} is used before any \`gh auth login\` sign-in: unset it, or set it to a token of an account with Copilot.`,
+  "copilot.busy": ({ said }: { said: string }) =>
+    `GitHub Copilot is limiting requests to this model (${said}); wait a moment and try again.`,
   "copilot.forbidden": ({ said }: { said: string }) =>
     `GitHub Copilot refused the request (${said}); the model or feature may be turned off for this account or its organization.`,
   "copilot.limited": ({ said }: { said: string }) =>
@@ -923,6 +929,7 @@ function usage(app: string): string {
     ["--model provider/id", "use this model for this run"],
     ["--reasoning level", "how hard the model reasons this run: none to max"],
     ["login chatgpt", "use your ChatGPT plan's models (prints an address to open)"],
+    ["--model copilot/<id>", "use your GitHub Copilot plan's models (sign in with gh auth login)"],
     ["logout chatgpt", "sign out of ChatGPT"],
     ["update", "update to the newest release"],
   ];

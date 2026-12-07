@@ -21,6 +21,7 @@ export function scrubbingSecrets(
     ...(client.replayKey !== undefined ? { replayKey: client.replayKey } : {}),
     ...(client.keepsReasoning !== undefined ? { keepsReasoning: client.keepsReasoning } : {}),
     ...(client.settleReplay !== undefined ? { settleReplay: client.settleReplay } : {}),
+    ...(client.outputCap !== undefined ? { outputCap: client.outputCap } : {}),
     async *stream(request, signal) {
       for await (const chunk of client.stream(request, signal)) {
         yield chunk.type === "error"

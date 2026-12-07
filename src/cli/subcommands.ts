@@ -76,7 +76,7 @@ export async function logoutChatGPT(paths: Paths): Promise<number> {
 export async function sync(choice: string | undefined, paths: Paths): Promise<number> {
   if (choice === "on" || choice === "off") {
     const path = await saveSync(choice === "on", paths);
-    const effective = (await loadSettings(process.env, { paths })).sync ? "on" : "off";
+    const effective = (await loadSettings(process.env, { paths, model: false })).sync ? "on" : "off";
     if (effective !== choice) {
       return print(message("sync.setButOverridden", { choice, path, variable: ENV.sync, effective }));
     }
@@ -87,7 +87,7 @@ export async function sync(choice: string | undefined, paths: Paths): Promise<nu
     );
   }
   if (choice === "status" || choice === undefined) {
-    const settings = await loadSettings(process.env, { paths });
+    const settings = await loadSettings(process.env, { paths, model: false });
     const state = !settings.syncAsked
       ? "unset"
       : settings.sync
@@ -109,7 +109,7 @@ export async function deleteCommand(id: string | undefined, yes: boolean, paths:
     toErr(`${message("cli.nameTheSession", { app: APP_NAME })}\n`);
     return EXIT_USAGE;
   }
-  const settings = await loadSettings(process.env, { paths });
+  const settings = await loadSettings(process.env, { paths, model: false });
   const remote = settings.sync && settings.tauricKey ? tauricSessions(settings.tauricKey) : undefined;
   if (!yes) {
     if (!process.stdin.isTTY) {
@@ -140,7 +140,7 @@ export async function sessions(extra: string | undefined, paths: Paths): Promise
     toErr(`${message("cli.unexpectedArgument", { argument: extra })}\n\n${USAGE}\n`);
     return EXIT_USAGE;
   }
-  const settings = await loadSettings(process.env, { paths });
+  const settings = await loadSettings(process.env, { paths, model: false });
   const remote = settings.sync && settings.tauricKey ? tauricSessions(settings.tauricKey) : undefined;
   const { sessions: listed, problem } = await allSessions(paths.home, remote);
   if (problem) toErr(`${message("cli.warning", { problem })}\n`);

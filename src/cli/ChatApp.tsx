@@ -198,6 +198,7 @@ export function ChatApp({
   sessions,
   sync,
   news,
+  windowNow,
 }: {
   engine: Asker;
   notices?: readonly string[];
@@ -205,6 +206,8 @@ export function ChatApp({
   controls?: ChatControls;
   /** The session as `/status` and the header describe it. */
   info: SessionInfo;
+  /** The context window as it is now, when it may be learned after the start; `info`'s when unset. */
+  windowNow?: () => number | undefined;
   /** Questions asked before, oldest first, and where to keep them. */
   history: InputHistory;
   /** `/login` and `/model`. */
@@ -573,6 +576,7 @@ export function ChatApp({
             }),
             ...(sessionId.current ? { session: sessionId.current } : {}),
             ...(modelNow.current.model ? modelNow.current : {}),
+            ...((window) => (window ? { contextWindow: window } : {}))(windowNow?.()),
           },
           say: (lines, links) => dispatch({ type: "local.lines", lines, ...(links ? { links } : {}) }),
           notice: (level, text) => dispatch({ type: "local.notice", level, text }),
@@ -595,7 +599,7 @@ export function ChatApp({
         args,
       );
     },
-    [info, leave, openSetup, startNew, resumePick, runFlow, stdout],
+    [info, leave, openSetup, startNew, resumePick, runFlow, stdout, windowNow],
   );
 
   /** Ask `question` now in `mode`: written as it is sent, before anything of its turn. */

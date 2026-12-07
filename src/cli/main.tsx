@@ -6,7 +6,7 @@
  * a question needs a configured model. Only the interactive session mounts the terminal UI.
  */
 import {
-  copilotToken,
+  copilotSignInSoon,
   limitFlags,
   loadSettings,
   type Paths,
@@ -32,6 +32,7 @@ import {
   download,
   type EngineBuilder,
   isHere,
+  learnedWindow,
   listSessions,
   loadCatalog,
   modelReplayKey,
@@ -41,7 +42,9 @@ import {
   type SyncSetup,
   savedRoute,
   sendPendingDeletions,
+  stopCopilotReads,
   tauricSessions,
+  unresumable,
 } from "../engine/index.js";
 import { EXIT, runHeadless } from "../headless/run.js";
 import { type Args, EXIT_USAGE, misuseOf, parse, USAGE } from "./args.js";
@@ -138,7 +141,7 @@ async function main(argv: string[]): Promise<number> {
   // opens on its own route as any session here does.
   let copied = false;
   if (values.resume !== undefined && !(await isHere(paths.home, values.resume))) {
-    const saved = await loadSettings(process.env, { paths });
+    const saved = await loadSettings(process.env, { paths, model: false });
     if (saved.sync && saved.tauricKey) {
       try {
         copied =
@@ -150,6 +153,14 @@ async function main(argv: string[]): Promise<number> {
         return 1;
       }
     }
+  }
+  // A session that cannot be resumed is said now, before the model's sign-in is looked for (a GitHub CLI
+  // slow to answer would hold the message up, or put a sign-in problem in its place).
+  const cannot =
+    values.resume !== undefined && !copied ? await unresumable(paths.home, values.resume) : undefined;
+  if (cannot) {
+    toErr(`${cannot}\n`);
+    return 1;
   }
   const startupDeps: StartupDeps = {
     load: (given) => loadSettings(process.env, { limits: flags.layer, flags: given, paths }),
@@ -247,19 +258,29 @@ async function main(argv: string[]): Promise<number> {
   const syncTo = (key: string, model: ModelRoute): SyncSetup => ({
     remote: tauricSessions(key),
     metadata: { client: APP_NAME, version: VERSION, model: model.model },
-    stillOn: async () => (await loadSettings(process.env, { paths })).sync,
+    stillOn: async () => (await loadSettings(process.env, { paths, model: false })).sync,
   });
   /** What a session on `chosen`'s model runs with: its engine, its window, and where it is copied. */
   const runOn = async (chosen: Settings & { model: ModelRoute }): Promise<RunsOn> => {
     const { model } = chosen;
-    const context = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
+    const resolved = await resolveContextWindow(model, { chatgptAuthPath: paths.chatgptAuth });
+    // A window the provider learns after the start (its list read late) is the session's from then on,
+    // unless one is set; `context.window` says the window as it is now.
+    const windowNow = () => learnedWindow(model);
+    const context = {
+      ...resolved,
+      get window() {
+        return windowNow() ?? resolved.window;
+      },
+    };
     const build: EngineBuilder = (init) =>
       createEngine({
         model,
         limits: chosen.limits,
         ...(chosen.tauricKey ? { tauricKey: chosen.tauricKey } : {}),
         version: VERSION,
-        contextWindow: context.window,
+        contextWindow: resolved.window,
+        windowNow,
         modelLimits: {
           ...(context.input ? { input: context.input } : {}),
           ...(context.output ? { output: context.output } : {}),
@@ -431,6 +452,7 @@ function sameRoute(a: RouteName | undefined, b: RouteName): boolean {
 }
 
 /** The first run's setup, step by step on this terminal; false when it was left before the end. */
+
 async function firstRunSetup(settings: Settings, deps: StartupDeps, paths: Paths): Promise<boolean> {
   const ui = stepsUI(themeFrom(process.env));
   const onSignal = () => ui.cancel();
@@ -442,7 +464,7 @@ async function firstRunSetup(settings: Settings, deps: StartupDeps, paths: Paths
   try {
     const said = await firstRun(
       ui,
-      setupFacts(settings, await deps.signedIn(), undefined, (await copilotToken(process.env))?.from),
+      setupFacts(settings, await deps.signedIn(), undefined, await copilotSignInSoon(process.env)),
       setupActions({ paths, say, terminal: { stdin: process.stdin, stdout: process.stdout } }),
     );
     // What the setup ended with (how to sign in to Copilot, say) is shown before what follows.
@@ -479,5 +501,7 @@ process.exitCode = await main(process.argv.slice(2)).catch((error: unknown) => {
   toErr(`${message("cli.failed", { reason })}\n`);
   return 1;
 });
+// A model list still being read (Copilot's, slow to answer) is not waited for once the app is done.
+stopCopilotReads();
 // The session is closed by now; what the abandoned turn still holds open is not waited for.
 if (endNow) process.exit();

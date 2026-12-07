@@ -16,7 +16,7 @@ import { errorText, message, type RouteName } from "../../contracts/index.js";
 import { chatgptAuth, copilotModels } from "../../engine/index.js";
 import { homePath } from "../output.js";
 import { hiddenLines } from "../secret.js";
-import type { SetupActions, SetupFacts } from "./setup-flows.js";
+import { type SetupActions, SetupEnded, type SetupFacts } from "./setup-flows.js";
 
 /**
  * What a setup knows from the settings, whether the ChatGPT sign-in is there, and where a GitHub sign-in
@@ -81,8 +81,23 @@ export function setupActions({
     async copilotModels() {
       const signedIn = await copilotToken(process.env);
       if (!signedIn)
-        throw new Error(message("setup.copilotSignIn", { vars: COPILOT_TOKEN_VARS.join(" or ") }));
-      return (await copilotModels(signedIn.token))
+        throw new SetupEnded(message("setup.copilotSignIn", { vars: COPILOT_TOKEN_VARS.join(" or ") }));
+      // Asked for by the person: a list that failed a moment ago is asked for again.
+      const models = await copilotModels(signedIn.token, undefined, { fresh: true }).catch(
+        (error: unknown) => {
+          const status = (error as { status?: unknown }).status;
+          if (status === 401 || status === 403) {
+            const said = errorText(error);
+            throw new SetupEnded(
+              COPILOT_TOKEN_VARS.includes(signedIn.from as (typeof COPILOT_TOKEN_VARS)[number])
+                ? message("copilot.refusedVariable", { said, name: signedIn.from })
+                : message("copilot.refused", { said }),
+            );
+          }
+          throw error;
+        },
+      );
+      return models
         .filter((model) => model.pickable)
         .map(({ id, name, contextWindow, efforts }) => ({
           id,

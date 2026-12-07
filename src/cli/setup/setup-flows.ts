@@ -174,6 +174,11 @@ function reasoningOptions(
   ];
 }
 
+/** An action's failure that is itself what the setup ends with (how to sign in, say), shown as it is. */
+export class SetupEnded extends Error {
+  override readonly name = "SetupEnded";
+}
+
 /** For Copilot: its models when signed in, else what to do to sign in. */
 async function copilotReady(
   actions: SetupActions,
@@ -275,15 +280,18 @@ function modelSteps(
       try {
         copilot = await actions.copilotModels();
       } catch (error) {
+        if (error instanceof SetupEnded) return { done: [error.message] };
         return { done: [message("setup.copilotUnlisted", { reason: errorText(error) })] };
       }
+      // An empty picker would offer nothing to choose and no way on but back.
+      if (!copilot.length && current?.provider !== provider) return { done: [message("setup.copilotNone")] };
       for (const entry of copilot) if (entry.reasoning) levelsOf.set(entry.id, entry.reasoning);
     }
     const listed: Parameters<typeof modelOption>[1][] =
       provider === "chatgpt"
         ? await planOptions(actions)
         : provider === "copilot"
-          ? copilot
+          ? [...copilot]
           : provider === "openai-compatible"
             ? facts.serverModel
               ? [{ id: facts.serverModel, name: facts.serverModel }]

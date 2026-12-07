@@ -110,6 +110,7 @@ export async function loadSettings(
     flags = {},
     paths = resolvePaths(env),
     readGitHubToken = ghAuthToken,
+    model: forModel = true,
   }: {
     limits?: unknown;
     /** The model and reasoning given on the command line, over the environment's and the file's. */
@@ -118,6 +119,11 @@ export async function loadSettings(
     paths?: Paths;
     /** How the GitHub CLI's token is read, for a Copilot model; asked only when one is chosen. */
     readGitHubToken?: GitHubTokenReader;
+    /**
+     * False for a caller that runs no model (sessions, sync): a Copilot model's GitHub sign-in is then
+     * not looked for, and the settings name no model for it.
+     */
+    model?: boolean;
   } = {},
 ): Promise<Settings> {
   const problems: string[] = [];
@@ -216,6 +222,8 @@ export async function loadSettings(
       ...levels,
       ...(window ? { contextWindow: window } : {}),
     };
+  } else if (choice?.provider === "copilot" && !forModel) {
+    // Not run here: its sign-in is not asked of the GitHub CLI, which may be slow to answer.
   } else if (choice?.provider === "copilot") {
     const signedIn = await copilotToken(env, readGitHubToken);
     const window = file.providers?.copilot?.contextWindow;
@@ -226,6 +234,9 @@ export async function loadSettings(
         provider: "copilot",
         model: choice.model,
         apiKey: signedIn.token,
+        ...((COPILOT_TOKEN_VARS as readonly string[]).includes(signedIn.from)
+          ? { tokenFrom: signedIn.from }
+          : {}),
         ...levels,
         ...(window ? { contextWindow: window } : {}),
       };
@@ -291,7 +302,10 @@ export async function loadSettings(
       [
         env[ENV.modelKey],
         ...Object.values(KEY_VARS).flatMap((names) => names.map((name) => env[name])),
-        ...COPILOT_TOKEN_VARS.map((name) => env[name]),
+        // A GitHub variable may hold other things than a token ("true"): only one long enough is masked.
+        ...COPILOT_TOKEN_VARS.map((name) => env[name]).filter(
+          (value) => credentialKey.safeParse(value).success,
+        ),
         ...(model?.provider === "copilot" ? [model.apiKey] : []),
         ...Object.values(credentials),
       ]

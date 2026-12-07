@@ -51,6 +51,8 @@ type EngineSettings = {
   providers?: Providers;
   /** The model's context window in tokens; requests of the main agent and sub-agents are kept within it. */
   contextWindow?: number;
+  /** The window as it is now, read at each question, when it may be learned after the start. */
+  windowNow?: () => number | undefined;
   /** What the model takes in and writes at most, when its catalog entry says. */
   modelLimits?: { input?: number; output?: number };
   /** The private file a ChatGPT sign-in is kept in (for the chatgpt provider). */
@@ -79,11 +81,15 @@ export async function resolveContextWindow(
   deps: ProviderDeps = {},
 ): Promise<{ window: number; input?: number; output?: number; notice?: string }> {
   const provider = providerOf(model);
-  // What the model takes in and writes at most, apart from the window: the catalog's, when it lists it.
-  const { input, output } = provider.limits;
+  // A window set is used as it is; a provider that learns the model's limits as it reports its window
+  // (Copilot's list) is still asked, for those limits.
+  const reported =
+    model.contextWindow && !provider.learnsLimits ? undefined : await provider.reportedWindow(deps);
+  // What the model takes in and writes at most, apart from the window: the catalog's, or what the
+  // provider learned while it reported the window (so read after it).
+  const { input, output } = providerOf(model).limits;
   const known = { ...(input ? { input } : {}), ...(output ? { output } : {}) };
   if (model.contextWindow) return { window: model.contextWindow, ...known };
-  const reported = await provider.reportedWindow(deps);
   if (reported) return { window: reported, ...known };
   const tokens = MODEL.fallbackContextWindow.toLocaleString("en-US");
   return {
@@ -92,6 +98,11 @@ export async function resolveContextWindow(
       ? message("model.windowAssumedPlan", { tokens })
       : message("model.windowAssumed", { tokens, provider: model.provider }),
   };
+}
+
+/** The window the model's provider has learned since the start (a list read late), unless one is set. */
+export function learnedWindow(model: ModelRoute): number | undefined {
+  return model.contextWindow ? undefined : providerOf(model).knownWindow();
 }
 
 /** A problem for each agent `limits` sets limits for that is not one of the catalog's agents. */
@@ -209,6 +220,15 @@ export function createEngine(settings: EngineSettings): Engine {
     ...(settings.contextWindow ? { contextWindow: settings.contextWindow } : {}),
     ...(modelLimits.input ? { inputLimit: modelLimits.input } : {}),
   };
+  // A window learned after the start (a provider's list read late) is the one each question then uses:
+  // the engine and its sub-agents read the main agent's window as each question begins.
+  const { windowNow } = settings;
+  if (windowNow)
+    Object.defineProperty(main, "contextWindow", {
+      get: () => windowNow() ?? settings.contextWindow,
+      enumerable: true,
+      configurable: true,
+    });
   // An agent is offered only when every data tool it names has a source here (a pattern, at least one).
   const available = tools
     .map((tool) => tool.name)

@@ -139,6 +139,8 @@ export type ModelRoute =
     }
   | {
       provider: "copilot";
+      /** The variable the token came from, when one did (a refusal names it); unset for the GitHub CLI's. */
+      tokenFrom?: string;
       /** The model as Copilot names it (`gpt-6-sol`, `claude-sonnet-5.5`). */
       model: string;
       /** The GitHub OAuth token, from the environment or `gh auth token`; sent only to Copilot. */
@@ -233,6 +235,12 @@ export interface ModelClient {
    * reasoning (and so goes with the reasoning); all of it when unset.
    */
   readonly settleReplay?: ((replay: Replay) => Replay | undefined) | undefined;
+  /**
+   * The most output the model writes, as the client knows it now, when it holds each request to that
+   * itself: a step cut at it is not asked again for more, which would be the same request.
+   * Called apart from its client (wrappers copy it), so it must not depend on `this`.
+   */
+  readonly outputCap?: (() => number | undefined) | undefined;
   /** Stream one step. Always ends with exactly one `finish` or one `error` chunk. */
   stream(request: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelChunk>;
 }

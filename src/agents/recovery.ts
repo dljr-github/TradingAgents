@@ -78,7 +78,14 @@ export function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
 export async function underPolicy<A extends { usage?: Usage }>(
   attempt: (maxOutputTokens: number | undefined) => Promise<A>,
   view: (attempt: A) => Attempt,
-  { outputTokens, outputCeiling, compact, compacted = false, unseen }: Allowed & { compacted?: boolean },
+  {
+    outputTokens,
+    outputCeiling,
+    compact,
+    compacted = false,
+    unseen,
+    outputCap,
+  }: Allowed & { compacted?: boolean; outputCap?: (() => number | undefined) | undefined },
   signal: AbortSignal,
   sleep: (ms: number, signal: AbortSignal) => Promise<void>,
   onRetry: (attempt: A, retry: { attempt: number; of: number }) => void = () => {},
@@ -90,11 +97,19 @@ export async function underPolicy<A extends { usage?: Usage }>(
     const last = await attempt(limit);
     // The attempts before this one; this one's own tokens are the caller's to count.
     const set = setAside ? { setAside } : {};
+    // The model's own cap, where the client holds requests to it (known once it has been asked): what
+    // was asked for and may be asked for are no more than it, so a cut reply is not asked for again in
+    // a request the client would send unchanged.
+    const most = outputCap?.();
+    const held = (tokens: number | undefined) =>
+      tokens !== undefined && most !== undefined ? Math.min(tokens, most) : tokens;
+    const asked = held(limit);
+    const ceiling = held(outputCeiling);
     const decision = recover(view(last), tried, {
       compact,
       ...(unseen ? { unseen } : {}),
-      ...(limit !== undefined ? { outputTokens: limit } : {}),
-      ...(outputCeiling !== undefined ? { outputCeiling } : {}),
+      ...(asked !== undefined ? { outputTokens: asked } : {}),
+      ...(ceiling !== undefined ? { outputCeiling: ceiling } : {}),
     });
     if (signal.aborted || decision.action === "done" || decision.action === "fatal") return { last, ...set };
     if (decision.action === "compact") return { last, ...set, compact: true };
@@ -153,6 +168,7 @@ export async function complete(
       compact: false,
       unseen: true,
       ...(limit !== undefined ? { outputTokens: limit, outputCeiling: limit * 2 } : {}),
+      ...(client.outputCap ? { outputCap: client.outputCap } : {}),
     },
     signal,
     sleep,

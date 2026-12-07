@@ -3,7 +3,7 @@
 
 export { BUILT_IN, type Catalog, loadCatalog } from "../agents/catalog.js";
 export { offeredLevels } from "../models/catalog.js";
-export { copilotModels } from "../models/copilot.js";
+export { copilotModels, stopCopilotReads } from "../models/copilot.js";
 export {
   defaultModel,
   defaultOf,
@@ -27,12 +27,13 @@ export {
   chatgptAuth,
   createEngine,
   dataProviders,
+  learnedWindow,
   modelReplayKey,
   resolveContextWindow,
   routeOf,
   tauricSessions,
 } from "./factory.js";
-export { allSessions, download, isHere } from "./restore.js";
+export { allSessions, download, isHere, unresumable } from "./restore.js";
 export {
   type Deleted,
   deleteSession,
