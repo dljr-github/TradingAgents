@@ -52,8 +52,12 @@ export class TauricClient {
   /** Up to 50 instruments' quotes in one request, each key's quote or why it has none, in the order sent. */
   quotes(instruments: string[], { signal }: Call = {}): Promise<Schemas["QuotesBatchResponse"]> {
     return this.transport.guarded(() =>
-      this.transport.read("data", "post", "/v1/quotes", () =>
-        this.http.POST("/v1/quotes", { body: { instruments }, ...within(signal) }),
+      this.transport.read(
+        "data",
+        "post",
+        "/v1/quotes",
+        () => this.http.POST("/v1/quotes", { body: { instruments }, ...within(signal) }),
+        signal,
       ),
     );
   }
@@ -279,6 +283,7 @@ export class TauricClient {
             error?: unknown;
             response: Response;
           }>,
+        signal,
       ),
     );
   }

@@ -28,6 +28,16 @@ export const REQUEST_MS = {
   runtimeDownload: 300_000,
 } as const;
 
+/** Retrying rate-limited Tauric data requests. */
+export const TAURIC_RETRY = {
+  /** Fallback waits when Tauric sends no `Retry-After` header. */
+  retryMs: [1_000, 2_000, 4_000],
+  /** Most time one retry will wait (honoring `Retry-After` up to this bound). */
+  maxWaitMs: 30_000,
+  /** Random spread added after a shared cooldown so waiting calls do not resume together. */
+  jitterMs: 250,
+} as const;
+
 /** Bytes of one answer read from Tauric or Polymarket; a longer answer is the source being unavailable. */
 export const ANSWER_BYTES = 16_777_216;
 

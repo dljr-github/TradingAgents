@@ -10,10 +10,11 @@
  * The API key is sent only as a bearer header and appears in no error raised from here.
  */
 
+import { setTimeout as delay } from "node:timers/promises";
 import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import createClient, { type Client } from "openapi-fetch";
 import { message, USER_AGENT } from "../../contracts/index.js";
-import { ANSWER_BYTES, CALLS, REQUEST_MS } from "../../contracts/limits.js";
+import { ANSWER_BYTES, CALLS, REQUEST_MS, TAURIC_RETRY } from "../../contracts/limits.js";
 import { bounded } from "../bounded.js";
 import { DataError, type DataErrorDetails, type DataErrorKind } from "../errors.js";
 import applicationsPinned from "./applications.openapi.json" with { type: "json" };
@@ -42,15 +43,29 @@ export type TransportOptions = {
   apiKey: string;
   baseUrl?: string;
   fetch?: typeof globalThis.fetch;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  now?: () => number;
 };
 
 export class TauricTransport {
   private readonly apiKey: string;
   private readonly options: Parameters<typeof createClient>[0];
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private readonly now: () => number;
+  /** Shared across concurrent data calls so a 429 pauses the whole burst instead of extending it. */
+  private rateLimitedUntil = 0;
 
-  constructor({ apiKey, baseUrl = TAURIC_BASE_URL, fetch = globalThis.fetch }: TransportOptions) {
+  constructor({
+    apiKey,
+    baseUrl = TAURIC_BASE_URL,
+    fetch = globalThis.fetch,
+    sleep = (ms, signal) => delay(ms, undefined, signal ? { signal } : undefined),
+    now = Date.now,
+  }: TransportOptions) {
     if (!apiKey) throw new DataError("not_configured", "No Tauric API key is set.", { source: SOURCE });
     this.apiKey = apiKey;
+    this.sleep = sleep;
+    this.now = now;
     this.options = {
       baseUrl: baseUrl.replace(/\/+$/, ""),
       headers: { Authorization: `Bearer ${apiKey}`, "User-Agent": USER_AGENT },
@@ -70,28 +85,58 @@ export class TauricTransport {
     return createClient<Paths>(this.options);
   }
 
-  /** One published JSON operation: run it, map a failure, check the answer. */
+  /** One published JSON operation: run it, retry rate-limited data calls, map a failure, check the answer. */
   async read<T>(
     document: Document,
     method: "get" | "post" | "put" | "patch",
     path: string,
     run: () => Promise<{ data?: T; error?: unknown; response: Response }>,
+    signal?: AbortSignal,
   ): Promise<T> {
-    const { data, error, response } = await this.attempt(run);
-    if (error !== undefined || data === undefined) throw this.failure(response, error);
-    const validate = responseValidator(document, method, path, response.status);
-    if (!validate) {
-      throw new DataError(
-        "unavailable",
-        `Tauric answered ${path} with HTTP ${response.status}, which this version does not read.`,
-        {
-          source: SOURCE,
-          status: response.status,
-        },
-      );
+    for (let attempt = 0; ; attempt++) {
+      if (document === "data") {
+        const cooldown = this.rateLimitedUntil - this.now();
+        if (cooldown > 0) {
+          await this.pause(Math.min(cooldown, TAURIC_RETRY.maxWaitMs) + this.jitter(), signal);
+        }
+      }
+      const { data, error, response } = await this.attempt(run);
+      if (error !== undefined || data === undefined) {
+        const failure = this.failure(response, error);
+        if (document === "data" && failure.kind === "rate_limited") {
+          const scheduled = TAURIC_RETRY.retryMs[attempt];
+          const advised = failure.details.retryAfterMs ?? 0;
+          if (scheduled !== undefined && advised <= TAURIC_RETRY.maxWaitMs) {
+            const wait = Math.max(scheduled, advised);
+            this.rateLimitedUntil = Math.max(this.rateLimitedUntil, this.now() + wait);
+            await this.pause(wait + this.jitter(), signal);
+            continue;
+          }
+        }
+        throw failure;
+      }
+      const validate = responseValidator(document, method, path, response.status);
+      if (!validate) {
+        throw new DataError(
+          "unavailable",
+          `Tauric answered ${path} with HTTP ${response.status}, which this version does not read.`,
+          {
+            source: SOURCE,
+            status: response.status,
+          },
+        );
+      }
+      if (!validate(data)) throw drift(path, validate);
+      return data;
     }
-    if (!validate(data)) throw drift(path, validate);
-    return data;
+  }
+
+  private pause(ms: number, signal?: AbortSignal): Promise<void> {
+    return this.attempt(() => this.sleep(ms, signal));
+  }
+
+  private jitter(): number {
+    return Math.floor(Math.random() * TAURIC_RETRY.jitterMs);
   }
 
   /** Run one public call; whatever fails leaves as a DataError that never carries the key. */
